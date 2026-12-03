@@ -40,7 +40,35 @@ function createDonation_(payload){
 }
 function donationView_(d,people,items){var p=people.find(function(x){return x.profissional_id===d.profissional_id;});return {id:d.doacao_id,protocol:d.protocolo,professionalId:d.profissional_id,professionalName:p?p.nome:'',teamId:d.equipe_id,teamName:p?p.equipe_nome:'',createdAt:d.criado_em,status:d.status,projectedPoints:Number(d.pontos_previstos)||0,confirmedPoints:Number(d.pontos_confirmados)||0,validatedAt:d.validado_em,validatedBy:d.validado_por,version:Number(d.versao_registro),items:items.filter(function(i){return i.doacao_id===d.doacao_id;}).map(function(i){return {productId:i.produto_id,name:i.produto_nome_snapshot,reference:i.referencia_snapshot,unitPoints:Number(i.pontos_por_unidade_snapshot),declared:Number(i.quantidade_declarada),received:i.quantidade_validada===''?null:Number(i.quantidade_validada),projectedPoints:Number(i.pontos_previstos),confirmedPoints:Number(i.pontos_confirmados)};})};}
 function validatedDonations_(payload){var id=checkId_(payload.professionalId),people=rows_('Profissionais'),person=people.find(function(p){return p.profissional_id===id;});if(!person)throw new Error('Profissional não encontrado.');var items=rows_('Itens_Doacao'),all=rows_('Doacoes').filter(function(d){return d.status==='VALIDADA';});var donations=all.filter(function(d){return d.profissional_id===id;}).map(function(d){return donationView_(d,people,items);}).sort(function(a,b){return b.createdAt.localeCompare(a.createdAt);});return {donations:donations,totalConfirmed:donations.reduce(function(n,d){return n+d.confirmedPoints;},0),teamTotalConfirmed:all.filter(function(d){return d.equipe_id===person.equipe_id;}).reduce(function(n,d){return n+Number(d.pontos_confirmados||0);},0)};}
-function pending_(payload){var q=String(payload.query||'').trim().toLocaleLowerCase('pt-BR');if(q.length<2||q.length>120)throw new Error('Digite ao menos duas letras ou o protocolo.');var people=rows_('Profissionais'),items=rows_('Itens_Doacao');return {donations:rows_('Doacoes').filter(function(d){var p=people.find(function(x){return x.profissional_id===d.profissional_id;});return (d.status==='AGUARDANDO_VALIDACAO'||d.status==='VALIDADA')&&(d.protocolo.toLowerCase().includes(q)||p&&p.nome.toLocaleLowerCase('pt-BR').includes(q));}).slice(0,100).map(function(d){return donationView_(d,people,items);})};}
+function pendingItemBalance_(item){var declared=Number(item.quantidade_declarada)||0,validated=item.quantidade_validada===''?0:Number(item.quantidade_validada)||0;return Math.max(0,declared-validated);}
+function itemsByDonation_(items){var grouped=Object.create(null);items.forEach(function(i){if(!grouped[i.doacao_id])grouped[i.doacao_id]=[];grouped[i.doacao_id].push(i);});return grouped;}
+function pendingDonationStats_(donation,groupedItems){var pendingItems=(groupedItems[donation.doacao_id]||[]).filter(function(i){return pendingItemBalance_(i)>0;}),units=0,points=0;pendingItems.forEach(function(i){var balance=pendingItemBalance_(i);units+=balance;points+=balance*(Number(i.pontos_por_unidade_snapshot)||0);});return {pendingItemCount:pendingItems.length,pendingUnits:units,pendingPoints:points};}
+function pendingTeams_(){
+  var people=rows_('Profissionais'),donations=rows_('Doacoes'),items=itemsByDonation_(rows_('Itens_Doacao')),byPerson=Object.create(null),groups=Object.create(null);
+  people.forEach(function(p){byPerson[p.profissional_id]=p;});
+  donations.forEach(function(d){
+    if(d.status!=='AGUARDANDO_VALIDACAO'&&d.status!=='VALIDADA')return;
+    var stats=pendingDonationStats_(d,items);if(!stats.pendingUnits)return;
+    var person=byPerson[d.profissional_id],teamId=d.equipe_id||person&&person.equipe_id||'',teamName=person&&person.equipe_nome||teamId;
+    if(!groups[teamId])groups[teamId]={teamId:teamId,teamName:teamName,donations:Object.create(null),professionals:Object.create(null),pendingItemCount:0,pendingUnits:0,pendingPoints:0};
+    var group=groups[teamId];group.donations[d.doacao_id]=true;group.professionals[d.profissional_id]=true;group.pendingItemCount+=stats.pendingItemCount;group.pendingUnits+=stats.pendingUnits;group.pendingPoints+=stats.pendingPoints;
+  });
+  return {teams:Object.keys(groups).map(function(id){var g=groups[id];return {teamId:g.teamId,teamName:g.teamName,donationCount:Object.keys(g.donations).length,professionalCount:Object.keys(g.professionals).length,pendingItemCount:g.pendingItemCount,pendingUnits:g.pendingUnits,pendingPoints:g.pendingPoints};}).sort(function(a,b){return b.pendingPoints-a.pendingPoints||a.teamName.localeCompare(b.teamName,'pt-BR');})};
+}
+function pending_(payload){
+  var teamId=String(payload.teamId||'').trim(),pendingOnly=payload.pendingOnly===true,query=String(payload.query||'').trim().toLocaleLowerCase('pt-BR');
+  var people=rows_('Profissionais'),items=rows_('Itens_Doacao'),pendingItems=itemsByDonation_(items),all=rows_('Doacoes'),byPerson=Object.create(null);
+  people.forEach(function(p){byPerson[p.profissional_id]=p;});
+  if(teamId&&pendingOnly){
+    var donations=all.filter(function(d){return d.equipe_id===teamId&&(d.status==='AGUARDANDO_VALIDACAO'||d.status==='VALIDADA')&&pendingDonationStats_(d,pendingItems).pendingUnits>0;});
+    return {donations:donations.map(function(d){return Object.assign(donationView_(d,people,items),pendingDonationStats_(d,pendingItems));}).sort(function(a,b){return b.createdAt.localeCompare(a.createdAt);})};
+  }
+  if(query.length<2||query.length>120)throw new Error('Digite ao menos duas letras ou o protocolo.');
+  return {donations:all.filter(function(d){
+    var p=byPerson[d.profissional_id];
+    return (d.status==='AGUARDANDO_VALIDACAO'||d.status==='VALIDADA')&&(d.protocolo.toLowerCase().includes(query)||p&&p.nome.toLocaleLowerCase('pt-BR').includes(query));
+  }).slice(0,100).map(function(d){return donationView_(d,people,items);})};
+}
 function detail_(payload){var id=checkId_(payload.donationId),d=rows_('Doacoes').find(function(x){return x.doacao_id===id;});if(!d)throw new Error('Doação não encontrada.');return donationView_(d,rows_('Profissionais'),rows_('Itens_Doacao'));}
 function changeDonation_(payload,identity,correction){return withLock_(function(){
   var d=rows_('Doacoes').find(function(x){return x.doacao_id===checkId_(payload.donationId);});if(!d)throw new Error('Doação não encontrada.');
@@ -83,6 +111,7 @@ function dispatch_(method,payload,token){
   if(method==='authorize')return login_(payload.email,payload.password);
   if(method==='logout')return logout_(token);
   var identity=requireValidator_(token);
+  if(method==='pendingTeams')return pendingTeams_();
   if(method==='pending')return pending_(payload);
   if(method==='detail')return detail_(payload);
   if(method==='validate')return changeDonation_(payload,identity,false);
