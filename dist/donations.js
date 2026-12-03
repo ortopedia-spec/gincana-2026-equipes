@@ -50,7 +50,7 @@ function renderAdmin(box){
   const cardForDonation=d=>{const validated=d.status==='VALIDADA',status=validated?'validada':'aguardando validação',date=new Date(d.createdAt).toLocaleString('pt-BR');return button(`${d.protocol} · ${date} · ${status}`,`option donation-result ${validated?'donation-result--validated':'donation-result--pending'}`,()=>openReview(d.id,validated));};
   const renderGroup=(title,donations,validated)=>{const section=el('section','admin-donation-section');section.append(el('h3','',title));if(!donations.length)section.append(el('p','muted',validated?'Nenhuma doação validada.':'Nenhuma solicitação aguardando confirmação.'));else donations.forEach(d=>section.append(cardForDonation(d)));list.append(section);};
   async function showPendingTeams(){
-    const request=++viewVersion;list.replaceChildren(el('p','muted','Buscando equipes com pendências…'));
+    show(box);const request=++viewVersion;list.replaceChildren(el('p','muted','Buscando equipes com pendências…'));
     try{
       const data=await api('pendingTeams',{},authToken);if(request!==viewVersion)return;list.replaceChildren();
       if(!data.teams.length){list.append(el('p','muted','Não há itens pendentes de validação.'));return;}
@@ -62,7 +62,7 @@ function renderAdmin(box){
     }catch(error){if(request===viewVersion)list.replaceChildren(el('p','donation-notice error',error.message));}
   }
   async function showPendingTeam(team){
-    const request=++viewVersion;list.replaceChildren(button('Voltar às equipes pendentes','secondary-button',showPendingTeams),el('h3','admin-person-heading',team.teamName));
+    show(box);const request=++viewVersion;list.replaceChildren(button('Voltar às equipes pendentes','secondary-button',showPendingTeams),el('h3','admin-person-heading',team.teamName));
     const loading=el('p','muted','Carregando itens pendentes…');list.append(loading);
     try{
       const data=await api('pending',{teamId:team.teamId,pendingOnly:true},authToken);if(request!==viewVersion)return;loading.remove();
