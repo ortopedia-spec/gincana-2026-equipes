@@ -60,7 +60,7 @@ function pending_(payload){
   var people=rows_('Profissionais'),items=rows_('Itens_Doacao'),pendingItems=itemsByDonation_(items),all=rows_('Doacoes'),byPerson=Object.create(null);
   people.forEach(function(p){byPerson[p.profissional_id]=p;});
   if(teamId&&pendingOnly){
-    var donations=all.filter(function(d){return d.equipe_id===teamId&&(d.status==='AGUARDANDO_VALIDACAO'||d.status==='VALIDADA')&&pendingDonationStats_(d,pendingItems).pendingUnits>0;});
+    var donations=all.filter(function(d){var person=byPerson[d.profissional_id],donationTeamId=d.equipe_id||person&&person.equipe_id;return donationTeamId===teamId&&(d.status==='AGUARDANDO_VALIDACAO'||d.status==='VALIDADA')&&pendingDonationStats_(d,pendingItems).pendingUnits>0;});
     return {donations:donations.map(function(d){return Object.assign(donationView_(d,people,items),pendingDonationStats_(d,pendingItems));}).sort(function(a,b){return b.createdAt.localeCompare(a.createdAt);})};
   }
   if(query.length<2||query.length>120)throw new Error('Digite ao menos duas letras ou o protocolo.');
