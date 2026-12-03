@@ -67,7 +67,7 @@ function renderAdmin(box){
     try{
       const data=await api('pending',{teamId:team.teamId,pendingOnly:true},authToken);if(request!==viewVersion)return;loading.remove();
       if(!data.donations.length){list.append(el('p','muted','Esta equipe não tem mais itens pendentes.'));return;}
-      const totals=el('p','muted',`${team.pendingItemCount} tipos de item · ${team.pendingUnits} unidades · ${team.pendingPoints} pontos a validar`);list.append(totals);
+      const totals=data.donations.reduce((sum,d)=>({itemCount:sum.itemCount+(Number(d.pendingItemCount)||0),units:sum.units+(Number(d.pendingUnits)||0),points:sum.points+(Number(d.pendingPoints)||0)}),{itemCount:0,units:0,points:0});list.append(el('p','muted',`${totals.itemCount} linhas de itens · ${totals.units} unidades · ${totals.points} pontos a validar`));
       for(const donation of data.donations){
         const card=el('article','pending-donation-card'),remaining=donation.items.map(item=>({item,quantity:Math.max(0,(Number(item.declared)||0)-(item.received===null?0:Number(item.received)||0))})).filter(x=>x.quantity>0);
         const buttonLabel=`${donation.professionalName} · ${donation.protocol} · ${donation.pendingPoints} pontos pendentes`;
